@@ -1097,6 +1097,49 @@ pub(crate) fn cuccaro_sub_ctrl_lowq(
     ctrl_inv_maj(b, ctrl, c_in, acc[0], a[0], scratch);
 }
 
+/// Gidney measurement-vented CONTROLLED add: acc += ctrl*addend (mod 2^n), addend restored.
+/// Port of trailmix controlled_hybrid_add_refs (full vents). vent_pool supplies n-1 clean |0>
+/// carry ancillae (BORROWED — restored to |0> by the measured uncompute); NO fresh alloc, so
+/// the peak does not grow. acc = target (trailmix qr_y), addend = carry-threaded operand (qr_x).
+pub(crate) fn cuccaro_add_ctrl_vented(
+    b: &mut B, addend: &[QubitId], acc: &[QubitId], ctrl: QubitId, vent_pool: &[QubitId],
+) {
+    let n = addend.len();
+    assert_eq!(n, acc.len());
+    if n == 0 { return; }
+    if n == 1 { b.ccx(ctrl, addend[0], acc[0]); return; }
+    assert!(vent_pool.len() >= n - 1, "vented body needs n-1 borrowed vent lanes");
+    for i in 1..n { b.cx(addend[i], acc[i]); }
+    for i in (1..n-1).rev() { b.cx(addend[i], addend[i+1]); }
+    for i in 0..n-1 {                       // forward carry chain, all vented onto borrow
+        let anc = vent_pool[i];             // borrowed, currently |0>
+        b.ccx(acc[i], addend[i], anc);      // anc = acc[i] & addend[i]
+        b.cx(anc, addend[i+1]);
+    }
+    for i in (0..n-1).rev() {               // reverse: controlled sum bit + measured carry uncompute
+        b.ccx(ctrl, addend[i+1], acc[i+1]);
+        let anc = vent_pool[i];
+        b.cx(anc, addend[i+1]);             // undo forward cx; now anc == acc[i] & addend[i] again
+        let m = b.alloc_bit();
+        b.hmr(anc, m);                      // measure anc -> |0> (phase kickback)
+        b.cz_if(acc[i], addend[i], m);      // cancel phase: CZ(acc[i],addend[i]) iff m  (anc == acc[i]&addend[i])
+    }
+    for i in 1..n-1 { b.cx(addend[i], addend[i+1]); }
+    b.ccx(ctrl, addend[0], acc[0]);
+    for i in 1..n { b.cx(addend[i], acc[i]); }
+}
+
+/// Vented controlled SUB: acc -= ctrl*subtrahend (mod 2^n), subtrahend restored.
+/// Complement-of-target X-sandwich: acc - x == ~(~acc + x). X's are unconditional;
+/// at ctrl=0 the inner add is identity so X;X cancels.
+pub(crate) fn cuccaro_sub_ctrl_vented(
+    b: &mut B, subtrahend: &[QubitId], acc: &[QubitId], ctrl: QubitId, vent_pool: &[QubitId],
+) {
+    for &q in acc { b.x(q); }
+    cuccaro_add_ctrl_vented(b, subtrahend, acc, ctrl, vent_pool);
+    for &q in acc { b.x(q); }
+}
+
 pub(crate) fn cucc_add_ctrl_lowq(b: &mut B, a: &[QubitId], acc: &[QubitId], ctrl: QubitId) {
     let c_in = b.alloc_qubit();
     let scratch = b.alloc_qubit();

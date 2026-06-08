@@ -1009,6 +1009,15 @@ fn configure_ecdsafail_submission_route() {
     // deficit and drops the GCD-walk peak 1313 -> 1309. Stacked on top of the
     // K2 per-step compare schedule (Toffoli-axis) for a peak-axis cut.
     set_default_env("DIALOG_GCD_BORROW_CURRENT_BLOCK", "1");
+    // Gidney measurement-vented CONTROLLED GCD body (else branch of the selected
+    // add/sub). Replaces the full-CCX controlled Cuccaro (cucc_*_ctrl_lowq,
+    // ~8-10 CCX/bit) with cuccaro_*_ctrl_vented (~2 CCX/bit: a forward carry
+    // chain vented onto active_width-1 BORROWED |0> lanes from the composite
+    // scratch, plus a controlled-sum pass, with the carry uncomputed by
+    // measurement at 0 Toffoli). Vents are borrowed (never fresh-allocated) so
+    // the peak does not grow; the composite-scratch `want` is bumped to supply
+    // them (see dialog/compressed.rs). Big avg-Toffoli cut at flat peak.
+    set_default_env("DIALOG_GCD_CTRL_BODY_VENTED", "1");
     set_default_env("DIALOG_GCD_APPLY_REPLAY_SWAP_HOST", "1");
     set_default_env("SQUARE_SELFHOST_SAFE_LANE_REUSE", "1");
     set_default_env("SQUARE_SELFHOST_GATE_SUFFIX_CARRIES", "0");

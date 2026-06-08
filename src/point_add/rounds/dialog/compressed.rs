@@ -395,8 +395,21 @@ pub(crate) fn dialog_gcd_build_composite_scratch(
         // of the materialized body's 2*active_width-1) collapses the `owned`
         // deficit that pins the GCD-walk peak. Never exceed the legacy ask, and
         // keep >= 1 so an empty borrow set still yields a valid (clean) slice.
+        //
+        // When the Gidney-vented controlled body is active, it ALSO consumes this
+        // composite scratch: it vents its forward carry chain onto active_width-1
+        // BORROWED |0> lanes (restored by the measured uncompute). So bump `want`
+        // to cover both consumers — still <= the materialized 2*active_width-1, so
+        // the peak stays at the baseline. This guarantees the vented body finds
+        // enough borrow that it does NOT fresh-alloc (which would spike the peak).
         let compare_bits = dialog_gcd_compare_bits_for_step(step, active_width);
-        (compare_bits + 1).min(2 * active_width - 1).max(1)
+        let comparator_need = compare_bits + 1;
+        let body_need = if dialog_gcd_ctrl_body_vented_enabled() {
+            active_width.saturating_sub(1)
+        } else {
+            0
+        };
+        comparator_need.max(body_need).min(2 * active_width - 1).max(1)
     } else if nocin {
         // Match the body's exact host demand; never exceed the legacy ask.
         (2 * body_len - 1).min(2 * active_width - 1)

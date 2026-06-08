@@ -580,6 +580,15 @@ pub(crate) fn dialog_gcd_controlled_sub_selected(
             b.free_vec(&gated_owned);
         }
     } else {
+        let n = subtrahend.len();
+        if dialog_gcd_ctrl_body_vented_enabled() {
+            if let Some(vents) =
+                borrowed_carries.filter(|c| n >= 2 && c.len() >= n - 1)
+            {
+                cuccaro_sub_ctrl_vented(b, subtrahend, acc, ctrl, &vents[..n - 1]);
+                return;
+            }
+        }
         cucc_sub_ctrl_lowq(b, subtrahend, acc, ctrl);
     }
 }
@@ -708,6 +717,15 @@ pub(crate) fn dialog_gcd_controlled_add_selected(
             b.free_vec(&gated_owned);
         }
     } else {
+        let n = addend.len();
+        if dialog_gcd_ctrl_body_vented_enabled() {
+            if let Some(vents) =
+                borrowed_carries.filter(|c| n >= 2 && c.len() >= n - 1)
+            {
+                cuccaro_add_ctrl_vented(b, addend, acc, ctrl, &vents[..n - 1]);
+                return;
+            }
+        }
         cucc_add_ctrl_lowq(b, addend, acc, ctrl);
     }
 }
