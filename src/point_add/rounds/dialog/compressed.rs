@@ -385,7 +385,19 @@ pub(crate) fn dialog_gcd_build_composite_scratch(
         && !dialog_gcd_selected_body_nocin_keep_pool()
         && body_start >= 1
         && body_len >= 1;
-    let want = if nocin {
+    let want = if !dialog_gcd_raw_tobitvector_materialized_sub_enabled() {
+        // Low-scratch CONTROLLED body (cucc_sub/add_ctrl_lowq): it allocates its
+        // own c_in+scratch internally and IGNORES borrowed_carries entirely. The
+        // only remaining consumer of this composite scratch is the branch-bits
+        // comparator host (dialog_gcd_ccx_cmp_gt_truncated_into_width_hosted),
+        // whose transient is c_in (1) + carries (compare_bits) = compare_bits+1
+        // clean lanes. Sizing the scratch to that comparator need only (instead
+        // of the materialized body's 2*active_width-1) collapses the `owned`
+        // deficit that pins the GCD-walk peak. Never exceed the legacy ask, and
+        // keep >= 1 so an empty borrow set still yields a valid (clean) slice.
+        let compare_bits = dialog_gcd_compare_bits_for_step(step, active_width);
+        (compare_bits + 1).min(2 * active_width - 1).max(1)
+    } else if nocin {
         // Match the body's exact host demand; never exceed the legacy ask.
         (2 * body_len - 1).min(2 * active_width - 1)
     } else {

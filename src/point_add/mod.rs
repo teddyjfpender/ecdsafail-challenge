@@ -1133,7 +1133,15 @@ fn configure_ecdsafail_submission_route() {
     set_default_env("DIALOG_GCD_RAW_APPLY_REVERSE_MATERIALIZED_SPECIAL_SUB", "1");
     set_default_env("DIALOG_GCD_RAW_APPLY_MATERIALIZED_SPECIAL_ADD", "1");
     set_default_env("DIALOG_GCD_RAW_APPLY_TRUNCATED_CLEAN", "1");
-    set_default_env("DIALOG_GCD_RAW_TOBITVECTOR_MATERIALIZED_SUB", "1");
+    // LOW-QUBIT CORNER (ToB jump-lowqubit reconstruction): "0" routes the GCD body
+    // to the low-scratch CONTROLLED form (cucc_sub/add_ctrl_lowq) instead of the
+    // materialized body, whose ~2*active_width gated+carry scratch pinned the
+    // GCD-walk at 1297. With the composite-scratch right-sizing (compressed.rs
+    // build_composite_scratch) + the vented add_double_ox/x_restore (modular.rs)
+    // + APPLY_FINAL_WINDOWED_FAST_BLOCKS=2 below, the peak drops to 1284 (bound by
+    // the round84 in-place Solinas square). Controlled body costs ~2x Toffoli;
+    // recovered by band-trimming it (TODO). "1" restores the 1297 materialized base.
+    set_default_env("DIALOG_GCD_RAW_TOBITVECTOR_MATERIALIZED_SUB", "0");
     set_default_env("DIALOG_GCD_RAW_TOBITVECTOR_VARIABLE_WIDTH", "1");
     set_default_env("DIALOG_GCD_RAW_TOBITVECTOR_BORROW_FUTURE_LOG_CARRIES", "1");
     // ROUND84 x-tail square: Karatsuba beats schoolbook by -16,272 emitted
@@ -1405,7 +1413,12 @@ fn configure_ecdsafail_submission_route() {
     // 9024 shots at 1300q x 1,454,884 T = 1,891,349,200.
     set_default_env("DIALOG_TAIL_NONCE", "9100005549463");
     set_default_env("DIALOG_GCD_FOLD_MAJ2", "1");
-    set_default_env("DIALOG_GCD_APPLY_FINAL_WINDOWED_FAST_BLOCKS", "0");
+    // Window the apply final ripple into 2 blocks: narrows the final carry
+    // register so the apply add/sub final ripple drops off the peak under the
+    // MATSUB=0 low-qubit route (blocks>2 RAISE peak — each non-final window
+    // leaves a persistent boundary cout live until the end-of-fn comparator
+    // clear). Also lowers Toffoli vs the unwindowed final ripple.
+    set_default_env("DIALOG_GCD_APPLY_FINAL_WINDOWED_FAST_BLOCKS", "2");
     // Fuse the branch-bit comparator with the b0-controlled log update: derive
     // b0_and_b1 from the in-flight comparator carry instead of materializing a
     // separate cmp qubit and recomputing the comparator for uncompute. Pure
