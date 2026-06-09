@@ -1225,9 +1225,15 @@ fn configure_ecdsafail_submission_route() {
     // 257-78) and drops the apply phase to 1543 == the ROUND84 floor. Global peak
     // 1558 -> 1543. F_CUT only reseeds + grows the boundary comparator (+~6,384
     // avg-executed Toffoli, 1,688,703 -> 1,695,087); peak-neutral for any cut>=78.
-    set_default_env("DIALOG_GCD_APPLY_CHUNKED_F_BLOCKS", "5");
+    // Peak-band rebuild (1226 tier): the apply ripple is sliced into 10 even
+    // chunks so the transient load/carry register stays ~26 wide, dropping the
+    // apply ripple peak 1266 -> 1222 (under the 1226 double_y/halve_y binder).
+    // Toffoli-near-neutral (the extra boundary comparators cost ~250 avg). Pairs
+    // with SQUARE_ROW_MAX_SEG below (the peak-bounded square) to land global peak
+    // at 1226 instead of 1284.
+    set_default_env("DIALOG_GCD_APPLY_CHUNKED_F_BLOCKS", "10");
     set_default_env("DIALOG_GCD_APPLY_CHUNKED_F_CUSTOM4", "0");
-    set_default_env("DIALOG_GCD_APPLY_CHUNKED_F_CUSTOM5", "1");
+    set_default_env("DIALOG_GCD_APPLY_CHUNKED_F_CUSTOM5", "0");
     // PEAK-QUBIT CUT 1542 -> 1500 (-42q). Two co-binders dropped together:
     //  (1) ROUND84 Karatsuba square (z0=lo^2 / z2=hi^2 schoolbook squares parked a
     //      ~130-wide cuccaro_add_fast carry lane, and the Solinas mid_sub/sub_add's
@@ -1324,6 +1330,19 @@ fn configure_ecdsafail_submission_route() {
     // are selected away with the shared Fiat-Shamir island.
     set_default_env("ROUND84_INPLACE_SOLINAS_FOLD", "1");
     set_default_env("ROUND84_INPLACE_QUOTIENT_CARRY_TRUNC_W", "21");
+    // Peak-bounded square (1226 tier): the round84 lam^2 schoolbook square parks
+    // a 512-wide product (peak 1024) plus the per-row source register (up to
+    // +257 for the widest row → 1284). SQUARE_ROW_MAX_SEG slices each square row
+    // into the minimum number of windows that keeps every source segment <= this
+    // width, chaining the inter-window carry through a clean cout ancilla that is
+    // recovered by a local, tmp-high-borrowed measured comparator (no allocated
+    // carry array, no wide-prefix rebuild). At 199 only the rows wider than 199
+    // (i < ~57) window, each into 2, dropping the square forward/inverse peak to
+    // 1226 (== the double_y binder) while adding only ~26k avg Toffoli for the
+    // carry-recovery comparators. Value-exact: the same product lands in tmp_ext
+    // (verified: ancilla-garbage 0; SQUARE_ROW_MAX_SEG=0 restores the bit-exact
+    // 1284 base). Net: peak 1284 -> 1226, score 1.821e9 -> 1.771e9.
+    set_default_env("SQUARE_ROW_MAX_SEG", "199");
     set_default_env("DIALOG_GCD_BORROW_CURRENT_S2", "1");
     set_default_env("DIALOG_GCD_BORROW_ZERO_RAW_FUTURE", "1");
     set_default_env("DIALOG_GCD_FREE_SCRATCH_BEFORE_SHIFT", "1");

@@ -369,7 +369,17 @@ pub(crate) fn mod_add_double_qb(b: &mut B, acc: &[QubitId], bits: &[BitId], p: U
 pub(crate) fn mod_sub_qb(b: &mut B, acc: &[QubitId], bits: &[BitId], p: U256) {
     // acc -= bits mod p. Uses fast mod_sub_qq via neg+add+neg.
     let a = load_bits(b, bits);
-    mod_sub_qq_fast(b, acc, &a, p);
+    if std::env::var("MOD_SUB_QB_VENT").ok().as_deref() != Some("0") {
+        // Low-scratch sub: `mod_sub_qq_vent` is value-exact with
+        // `mod_sub_qq_fast` but vents the Solinas corrections onto `a` as dirty
+        // scratch (+2 clean) rather than holding 256 Cuccaro carries live —
+        // same trade as `mod_add_qb`/MOD_ADD_QB_VENT. Drops the 1283-wide
+        // c_ox_minus_rx / y_output / reroll transients off the near-peak tier.
+        // MOD_SUB_QB_VENT=0 restores the fast subtractor.
+        mod_sub_qq_vent(b, acc, &a, p);
+    } else {
+        mod_sub_qq_fast(b, acc, &a, p);
+    }
     unload_bits(b, &a, bits);
 }
 
