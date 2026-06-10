@@ -1439,7 +1439,7 @@ fn configure_ecdsafail_submission_route() {
     // Fiat-Shamir island:
     // Binder-notch fallback 8,9: nonce 169924627 validates 0/0/0 over all
     // 9024 shots at 1300q x 1,454,884 T = 1,891,349,200.
-    set_default_env("DIALOG_TAIL_NONCE", "9100005549463");
+    set_default_env("DIALOG_TAIL_NONCE", "9100013777797");
     set_default_env("DIALOG_GCD_FOLD_MAJ2", "1");
     // Window the apply final ripple into 2 blocks: narrows the final carry
     // register so the apply add/sub final ripple drops off the peak under the
