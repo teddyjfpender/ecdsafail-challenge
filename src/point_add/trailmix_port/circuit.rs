@@ -236,9 +236,23 @@ impl Circuit {
         (DestroyedSimState, outputs)
     }
 
-    pub fn alloc_qreg(&mut self, _name: &str) -> QReg {
+    pub fn alloc_qreg(&mut self, name: &str) -> QReg {
         self.flush_pending_frees();
         let q = self.b.alloc_qubit();
+        if let Some(threshold) = std::env::var("TRACE_ALLOC_ACTIVE_GE")
+            .ok()
+            .and_then(|s| s.parse::<u32>().ok())
+        {
+            if self.b.active_qubits >= threshold {
+                eprintln!(
+                    "ALLOC active={} id={} name='{}' section='{}'",
+                    self.b.active_qubits,
+                    q.0,
+                    name,
+                    self.current_section
+                );
+            }
+        }
         if self.gate_only_depth > 0 {
             let id = q.0 as u32;
             if !self.gate_only_allocations.contains(&id) {

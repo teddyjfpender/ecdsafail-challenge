@@ -157,6 +157,17 @@ fn trailmix_q_width_step(wq: usize, wa: usize, wb: usize, wca: usize, wcb: usize
         .max(1)
 }
 
+fn lowq_q951_peak_q_trim_enabled() -> bool {
+    std::env::var("LOWQ_Q951_PEAK_Q_TRIM").ok().as_deref() == Some("1")
+}
+
+fn lowq_q951_peak_q_width(row: usize, wq: usize) -> usize {
+    if lowq_q951_peak_q_trim_enabled() && matches!(row, 376..=378) {
+        return wq.saturating_sub(1).max(1);
+    }
+    wq
+}
+
 fn compute_active(c: &mut Circuit, counter: &[QReg], candidates: &[&QReg]) -> QReg {
     let active = c.alloc_qreg("active");
     if counter.is_empty() {
@@ -1407,6 +1418,57 @@ fn with_arithmetic_srot_view<'a, R>(
         let refs: Vec<&QReg> = owned.iter().collect();
         body(&refs)
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trace_guard_peak_site(
+    c: &Circuit,
+    row: usize,
+    inverse: bool,
+    gate: &str,
+    aa: &[QReg],
+    bb: &[QReg],
+    cca: &[QReg],
+    ccb: &[QReg],
+    qq: &[QReg],
+    s_rot: &[QReg],
+    lo_a: usize,
+    lo_b: usize,
+    ca_window: usize,
+    cb_window: usize,
+    sdb: usize,
+    s2b: usize,
+    ctz_bits: usize,
+) {
+    let Some(threshold) = std::env::var("TRACE_GUARD_SITE_ACTIVE_GE")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok())
+    else {
+        return;
+    };
+    if c.b.active_qubits < threshold {
+        return;
+    }
+    eprintln!(
+        "GUARD_SITE active={} row={} inverse={} gate={} lens A={} B={} CA={} CB={} Q={} srot={} lo_a={} lo_b={} ca_win={} cb_win={} sdb={} s2b={} ctz={}",
+        c.b.active_qubits,
+        row,
+        inverse,
+        gate,
+        aa.len(),
+        bb.len(),
+        cca.len(),
+        ccb.len(),
+        qq.len(),
+        s_rot.len(),
+        lo_a,
+        lo_b,
+        ca_window,
+        cb_window,
+        sdb,
+        s2b,
+        ctz_bits,
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -3474,6 +3536,7 @@ fn gate_hold_counter_zero_materialized(
 #[derive(Debug)]
 struct DirectCounterGuardInverse {
     count_only: bool,
+    stored_ops: bool,
     op_start: usize,
     gate_count: usize,
     kind_counts: [usize; 18],
@@ -3521,6 +3584,11 @@ fn emit_counter_zero_less_direct(
     );
 
     c.flush_pending_frees();
+    let store_ops_for_hash = c.b.count_only && c.b.clone_fiat_hash().is_some();
+    let saved_count_only = c.b.count_only;
+    if store_ops_for_hash {
+        c.b.count_only = false;
+    }
     let op_start = c.b.ops.len();
     let counted_start = c.b.counted_ops;
     let kind_start = c.b.counted_kind_ops;
@@ -3544,6 +3612,9 @@ fn emit_counter_zero_less_direct(
         c.x(q);
     }
     let workspace = c.finish_gate_only_block();
+    if store_ops_for_hash {
+        c.b.count_only = saved_count_only;
+    }
     assert!(workspace.is_empty(), "direct comparator allocated workspace");
     assert_eq!(c.b.active_qubits, active_start, "direct comparator changed liveness");
     assert_eq!(c.b.next_bit, bits_start, "direct comparator allocated a bit");
@@ -3571,6 +3642,7 @@ fn emit_counter_zero_less_direct(
 
     DirectCounterGuardInverse {
         count_only: c.b.count_only,
+        stored_ops: store_ops_for_hash,
         op_start,
         gate_count,
         kind_counts,
@@ -3604,7 +3676,7 @@ fn reverse_counter_zero_less_direct(
 
     c.flush_pending_frees();
     let active_start = c.b.active_qubits;
-    if c.b.count_only {
+    if c.b.count_only && !inverse.stored_ops {
         assert!(
             c.b.clone_fiat_hash().is_none(),
             "count-only direct reversal cannot synthesize a Fiat-Shamir stream"
@@ -4264,6 +4336,10 @@ pub(crate) fn shrunken_pz_pass_step(
                 off,
             );
 
+            trace_guard_peak_site(
+                c, i, inverse, "g_div", aa, bb, cca, ccb, qq, s_rot, lo_a, lo_b,
+                ca_window, cb_window, sdb, s2b, ctz_bits,
+            );
             let g_div = c.alloc_qreg("g_div");
             gate_hold_counter_zero(
                 c,
@@ -4297,6 +4373,10 @@ pub(crate) fn shrunken_pz_pass_step(
             );
             c.zero_and_free(g_div);
 
+            trace_guard_peak_site(
+                c, i, inverse, "g_mul", aa, bb, cca, ccb, qq, s_rot, lo_a, lo_b,
+                ca_window, cb_window, sdb, s2b, ctz_bits,
+            );
             let g_mul = c.alloc_qreg("g_mul");
             gate_hold_counter_zero(
                 c,
@@ -4330,6 +4410,10 @@ pub(crate) fn shrunken_pz_pass_step(
             );
             c.zero_and_free(g_mul);
         } else {
+            trace_guard_peak_site(
+                c, i, inverse, "g_mul", aa, bb, cca, ccb, qq, s_rot, lo_a, lo_b,
+                ca_window, cb_window, sdb, s2b, ctz_bits,
+            );
             let g_mul = c.alloc_qreg("g_mul");
             gate_hold_counter_zero(
                 c,
@@ -4363,6 +4447,10 @@ pub(crate) fn shrunken_pz_pass_step(
             );
             c.zero_and_free(g_mul);
 
+            trace_guard_peak_site(
+                c, i, inverse, "g_div", aa, bb, cca, ccb, qq, s_rot, lo_a, lo_b,
+                ca_window, cb_window, sdb, s2b, ctz_bits,
+            );
             let g_div = c.alloc_qreg("g_div");
             gate_hold_counter_zero(
                 c,
@@ -4767,7 +4855,7 @@ pub(crate) fn shrunken_pz_invert_forward(
         let (wa, wb, wca, wcb, wq) = reg_widths(i);
         let wab = trailmix_ab_width(wa.max(wb));
         let wcacb = trailmix_cacb_width(wca.max(wcb));
-        let wq = trailmix_q_width_step(wq, wa, wb, wca, wcb);
+        let wq = lowq_q951_peak_q_width(i, trailmix_q_width_step(wq, wa, wb, wca, wcb));
         // Rebalance the pack transactionally: release every shrinking high
         // lane before allocating any growing lane. The previous interleaving
         // created a one-qubit transient above the final schedule width.
@@ -4814,7 +4902,8 @@ pub(crate) fn shrunken_pz_invert_backward(
             let (wa, wb, wca, wcb, wq) = reg_widths(i - 1);
             let wab = trailmix_ab_width(wa.max(wb));
             let wcacb = trailmix_cacb_width(wca.max(wcb));
-            let wq = trailmix_q_width_step(wq, wa, wb, wca, wcb);
+            let wq =
+                lowq_q951_peak_q_width(i - 1, trailmix_q_width_step(wq, wa, wb, wca, wcb));
             shrunken_pz_shrink(c, aa, wab);
             shrunken_pz_shrink(c, bb, wab);
             shrunken_pz_shrink(c, cca, wcacb);

@@ -553,6 +553,21 @@ fn thin_schedule_enabled() -> bool {
     std::env::var("TRAILMIX_THIN_SCHEDULE").ok().as_deref() == Some("1")
 }
 
+fn lowq_q951_peak_q_trim_enabled() -> bool {
+    std::env::var("LOWQ_Q951_PEAK_Q_TRIM").ok().as_deref() == Some("1")
+}
+
+fn apply_lowq_q951_peak_q_trim(widths: &mut [[u16; 5]]) {
+    if !lowq_q951_peak_q_trim_enabled() {
+        return;
+    }
+    for row in 376..=378 {
+        if let Some(width) = widths.get_mut(row) {
+            width[4] = width[4].saturating_sub(1).max(1);
+        }
+    }
+}
+
 fn thin_clz_window() -> usize {
     env_usize("TRAILMIX_THIN_CLZ_WINDOW", 80).max(1)
 }
@@ -1127,6 +1142,7 @@ pub fn thin_factor_repairs_u256(value: U256) -> usize {
             row[4] = row[4].min(cap).max(1);
         }
     }
+    apply_lowq_q951_peak_q_trim(&mut tmp);
     repair_sample(widen_u256(value), p, half, &mut tmp, 0)
 }
 
@@ -1196,6 +1212,7 @@ pub fn thin_factor_repair_coordinates_u256(value: U256) -> Vec<ThinRepairCoordin
             row[4] = row[4].min(cap).max(1);
         }
     }
+    apply_lowq_q951_peak_q_trim(&mut tmp);
     let mut details = Vec::new();
     let repairs = repair_sample_with_details(
         widen_u256(value),

@@ -15,6 +15,7 @@ const OP_KIND_COUNT: usize = 18;
 #[derive(Debug)]
 pub struct CanonicalCoherentMulInverse {
     count_only: bool,
+    stored_ops: bool,
     op_start: usize,
     gate_count: usize,
     kind_counts: [usize; OP_KIND_COUNT],
@@ -343,6 +344,11 @@ pub fn mod_mul_canonical_coherent_temp_with_modulus(
     assert_register_alias_rules(result, a, b);
 
     let prev = circ.push_section("mul_canonical_coherent_temp");
+    let store_ops_for_hash = circ.b.count_only && circ.b.clone_fiat_hash().is_some();
+    let saved_count_only = circ.b.count_only;
+    if store_ops_for_hash {
+        circ.b.count_only = false;
+    }
     let op_start = circ.b.ops.len();
     let counted_start = circ.b.counted_ops;
     let kind_start = circ.b.counted_kind_ops;
@@ -353,6 +359,9 @@ pub fn mod_mul_canonical_coherent_temp_with_modulus(
     circ.begin_gate_only_block();
     emit_coherent_horner(circ, result, a, b, width, modulus_le);
     let workspace_ids = circ.finish_gate_only_block();
+    if store_ops_for_hash {
+        circ.b.count_only = saved_count_only;
+    }
 
     assert_eq!(
         circ.b.active_qubits, active_start,
@@ -387,6 +396,7 @@ pub fn mod_mul_canonical_coherent_temp_with_modulus(
 
     CanonicalCoherentMulInverse {
         count_only: circ.b.count_only,
+        stored_ops: store_ops_for_hash,
         op_start,
         gate_count,
         kind_counts,
@@ -441,7 +451,7 @@ pub fn mod_mul_canonical_coherent_temp_reverse(
         circ.b.reacquire(QubitId(u64::from(id)));
     }
 
-    if circ.b.count_only {
+    if circ.b.count_only && !inverse.stored_ops {
         assert!(
             circ.b.clone_fiat_hash().is_none(),
             "count-only literal reversal cannot synthesize a Fiat-Shamir byte stream"
